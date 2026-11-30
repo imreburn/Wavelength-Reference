@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The Power Readout shows every reading above 0 W, down to the power meter's limit (about -110 dBm). A reading of 0 W or less shows "—" and "≈ 0 W", which stay for 2 seconds so the channel doesn't flicker. Previously, any reading below -100 dBm was displayed as "-100 dBm"
+
+### Fixed
+
+- A sweep with points that have no valid measurement (over the range limit, or 0 W or less) no longer stops the program. The sweep is dropped, the log says how many points, and the config window opens again. ([#173](https://github.com/imreburn/Wavelength-Reference/issues/173))
+
+
 ## [3.0.3] - 2026-11-25
 
 ### Added

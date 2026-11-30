@@ -128,15 +128,19 @@ def read_pm(pm, params : Params):
         wait_opc(pm)
         ilog.info(f"Ch.{i}: Log count: {len(power_w_all[-1])}")
         
+    # A reading over the range's limit (overload) or at or below 0 W (no light,
+    # or below the noise) isn't a valid power, so it becomes NaN. combine_scans
+    # relies on that to take those points from another scan of a dynamic-range
+    # sweep, and main.py drops a sweep that still has NaN after combining.
     for i, arr_w in zip(params.channel, power_w_all):
-        arr_w[arr_w > upper_limit] = np.nan
-        if np.all(np.isnan(arr_w)):
-            ilog.warning(f"Ch.{i}: All measurements are overflown.")
-        elif np.any(np.isnan(arr_w)):
-            ilog.warning(f"Ch.{i}: Some measurements are overflown.")
-        if np.any(arr_w <= 0):
-            ilog.warning(f"Ch.{i}: Some measurements are less than or equal to 0.")
-            arr_w[arr_w <= 0] = np.nan
+        over = arr_w > upper_limit
+        low  = arr_w <= 0
+        n, n_over, n_low = arr_w.size, np.count_nonzero(over), np.count_nonzero(low)
+        if n_over:
+            ilog.warning(f"Ch.{i}: {n_over:,} of {n:,} measurements are over the {params.pm_range} dBm range's limit.")
+        if n_low:
+            ilog.warning(f"Ch.{i}: {n_low:,} of {n:,} measurements are 0 W or less.")
+        arr_w[over | low] = np.nan
     
     disarm_pm(pm)
     

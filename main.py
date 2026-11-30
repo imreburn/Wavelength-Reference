@@ -3,6 +3,7 @@ from config_window import get_inputs, mark_ref_available, advance_label, relabel
 from inst_run import run_sweep, SweepCancelled
 from inst_run_ext import run_sweep_ext
 from analyze_data import combine_scans
+from plot_helper import invalid_points
 from plot import display_plot
 from save_csv import save_csv_raw, auto_raw_path
 from readout import PowerReadout
@@ -117,6 +118,18 @@ try:
         params.pm_range = saved_pm_range
         for raw_w in datasets:
             raw_w.data = combine_scans(raw_w.scans)
+        # A point that no scan measured validly stays NaN (read_pm). Such a
+        # sweep is dropped like a failed one: no graph window and no autosave,
+        # the counters don't move, and it never becomes the reference, so a
+        # stored reference has no NaN either (#173).
+        invalid = invalid_points(datasets, params)
+        if invalid:
+            for r, ch, k, n in invalid:
+                log.error(f"Range {r + 1}, Ch.{ch}: {k:,} of {n:,} points have no valid "
+                          f"measurement (over the range limit, or 0 W or less).")
+            log.error("Sweep dropped — back to the configuration window.")
+            auto_run = False
+            continue
         # The sweep finished, so its label is used: move the counters on.
         advance_label()
 
