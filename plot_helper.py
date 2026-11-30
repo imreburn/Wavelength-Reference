@@ -128,6 +128,21 @@ def gen_xaxis(params: Params, r):
 
     return wav_range, i_lo, i_hi
 
+def invalid_points(datasets: list[Dataset], params: Params):
+    """Where the combined data has NaN, i.e. no valid measurement in any scan
+    (read_pm), counting only each range's plotted part: gen_xaxis's i_lo:i_hi,
+    since the λ padding is cut off before the plot. A list of (range index,
+    channel, NaN count, points), one per channel that has any NaN; empty when
+    every plotted point is valid."""
+    found = []
+    for r, raw_w in enumerate(datasets):
+        _, i_lo, i_hi = gen_xaxis(params, r)
+        for ch, arr in zip(params.channel, raw_w.data):
+            k = int(np.count_nonzero(np.isnan(arr[i_lo:i_hi])))
+            if k:
+                found.append((r, ch, k, i_hi - i_lo))
+    return found
+
 def pre_process(raw_w: Dataset, params: Params, r):
     """Range r's Dataset (in W) trimmed to its range, as (wavelengths, W, dBm)."""
     def wtodbm(x):

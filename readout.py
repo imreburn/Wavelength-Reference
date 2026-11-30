@@ -23,6 +23,7 @@ Parameters, which the panels pass in; see follow()).
 import logging
 import math
 import threading
+import time
 
 from config_helper import eng_format
 from inst_helper import check_inst
@@ -45,13 +46,16 @@ DASH_REFRESH_MS = 100
 RANGE_EVERY = 10
 
 ATIME_MS    = 25
-# Readings outside [DARK_FLOOR_W, MAX_VALID_W] show as a fixed label instead
-# of a number. The N7748A's dark noise stays under 0.1 pW (either sign), so a
-# dark channel stays below the floor instead of flickering between a number
-# and a label each time the noise crosses zero.
-DARK_FLOOR_W = 1e-13    # -100 dBm
+# Every reading above 0 W shows as a number, down to the meter's limit
+# (about -110 dBm on the N7748A). A reading of 0 W or less has no dBm value
+# and shows DARK_LABELS instead, which then stay for DARK_HOLD_S: a dark
+# channel's noise crosses zero many times a second, and without the hold it
+# would flicker between a number and the labels. The hold only masks the
+# display; the meter is read at the same rate. Above MAX_VALID_W a reading
+# shows OVER_LABELS.
+DARK_HOLD_S  = 2.0      # s
 MAX_VALID_W  = 0.01     # +10 dBm, full scale of the top range
-DARK_LABELS  = ("< -100 dBm", "< 0.1 pW")    # (dBm, W) columns
+DARK_LABELS  = ("—", "≈ 0 W")                # (dBm, W) columns
 OVER_LABELS  = ("> +10 dBm", "> 10 mW")
 
 READOUT_COLUMNS = ("Ch.", "Range (Auto)", "Power (dBm)", "Power (W)", "Max power (W)")
@@ -69,6 +73,9 @@ class PowerReadout:
         self.dbm      = DEFAULT_DBM
         self.emission = False   # laser off by default
         self.max_w    = [None] * 4    # carries over between windows until reset_max()
+        # Per channel, the time.monotonic() until which the dark labels hold
+        # (DARK_HOLD_S after its last reading of 0 W or less).
+        self._dark_until = [0.0] * 4
         # What the instruments report for the wavelength (meter, laser) and the
         # TLS power, in nm / dBm. Refreshed with the ranges every RANGE_EVERY
         # reads rather than once after Apply: "Applied." only means the command
@@ -138,7 +145,7 @@ class PowerReadout:
     # ---- one sample; the caller owns the timer --------------------------
 
     def read(self, wait=True):
-        """One sample: one entry per channel 1-4, (range_dbm, watt) for a checked channel and None for an unchecked one, updating max_w. watt is None when the reading is missing or not a finite number. Dark or overloaded readings come back as they are, for format_row to label, and don't count toward max_w.
+        """One sample: one entry per channel 1-4, (range_dbm, watt, dark) for a checked channel and None for an unchecked one, updating max_w. watt is None when the reading is missing or not a finite number. dark is True when the channel read 0 W or less within the last DARK_HOLD_S (this reading included): format_row then shows the dark labels, whatever watt is. Overloaded readings come back as they are, for format_row to label. Only readings shown as numbers count toward max_w.
 
         One :FETCH:POW:ALL:CSV? per read returns all four channels; only the checked ones are used. The per-channel queries every RANGE_EVERY reads go to the checked channels only. With no channel checked the meter isn't queried at all, and only the laser's read-back runs.
 
@@ -151,6 +158,7 @@ class PowerReadout:
                 return None
             channels = sorted(self.channels)
             powers = self.pm.query(":FETCH:POW:ALL:CSV?").strip().split(',') if channels else []
+            now = time.monotonic()
             if self._ranges is None or self._reads % RANGE_EVERY == 0:
                 ranges = {i: float(self.pm.query(f":SENSE{i}:POW:RANGE?")) for i in channels}
                 self._ranges = [ranges.get(i) for i in range(1, 5)]
@@ -167,10 +175,13 @@ class PowerReadout:
                     w = None
                 if w is not None and not math.isfinite(w):
                     w = None
-                if (w is not None and DARK_FLOOR_W <= w <= MAX_VALID_W
+                if w is not None and w <= 0:
+                    self._dark_until[i] = now + DARK_HOLD_S
+                dark = w is not None and now < self._dark_until[i]
+                if (w is not None and not dark and w <= MAX_VALID_W
                         and (self.max_w[i] is None or w > self.max_w[i])):
                     self.max_w[i] = w
-                rows.append((self._ranges[i], w))
+                rows.append((self._ranges[i], w, dark))
             return rows
         finally:
             self._lock.release()
@@ -341,15 +352,16 @@ def format_actual(actual, has_laser):
     return pm_s, wl(actual["laser_wl_nm"]), "—" if dbm is None else f"{dbm:.3f}"
 
 
-def format_row(range_dbm, watt, max_w):
+def format_row(range_dbm, watt, dark, max_w):
     """Display strings (range, dBm, W, max W) for one channel, shared by both
-    panels so they read the same. watt None = no reading this tick; below
-    DARK_FLOOR_W or above MAX_VALID_W it shows as dark or overloaded.
+    panels so they read the same: one of read()'s rows, then its max_w.
+    watt None = no reading this tick. dark (or a reading of 0 W or less)
+    shows the dark labels; above MAX_VALID_W it shows as overloaded.
     max_w None = nothing valid seen since the last reset."""
     range_s = f"{int(range_dbm)} dBm"
     if watt is None:
         dbm_s = watt_s = "-"
-    elif watt < DARK_FLOOR_W:
+    elif dark or watt <= 0:
         dbm_s, watt_s = DARK_LABELS
     elif watt > MAX_VALID_W:
         dbm_s, watt_s = OVER_LABELS

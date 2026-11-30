@@ -57,7 +57,7 @@ class DummyLaser:
 
 class DummyPM:
     # Power per channel (W) at DEFAULT_DBM: two live channels, one dark (shows
-    # "< -100 dBm") and one near the top of the -10 dBm range.
+    # "—" and "≈ 0 W") and one near the top of the -10 dBm range.
     BASE_W = (57e-6, 4.1e-6, 0.0, 180e-6)
     # The N7748A's dark noise, added to every reading: under 0.1 pW, either sign.
     DARK_NOISE_W = 5e-14
