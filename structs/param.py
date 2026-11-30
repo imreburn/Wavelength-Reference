@@ -60,7 +60,7 @@ class Params:
     channel   : Tuple[int, ...] = _p(label='Input channels',      group='Sweep')
 
     # The peak test, per range: each criterion's (min, max), and the base the
-    # depth and width are measured from ("max", "avg" or "min").
+    # depth and width are measured from ("max", "avg", "min" or "interp").
     crit_wl   : List[Pair]      = _p(label='Peak λ',              unit='nm', group='Peak test criteria')
     crit_depth: List[Pair]      = _p(label='Peak depth',          unit='dB', group='Peak test criteria')
     crit_width: List[Pair]      = _p(label='Peak width',          unit='pm', group='Peak test criteria')

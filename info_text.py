@@ -76,13 +76,14 @@ After each sweep, the program automatically detects peaks in the absorption spec
 
 **Depth and width**
 
-Each peak has two base points, one on each side (left and right). Depth and width (FWHM) are measured from a base level, and this program calculates them three ways:
+Each peak has two base points, one on each side (left and right). Depth and width (FWHM) are measured from a base level, and this program calculates them four ways:
 
 - max: the base with the higher power, which gives the largest depth.
 - min: the base with the lower power, which gives the smallest depth. This is the standard peak prominence, as in SciPy.
 - avg: the average of the two bases.
+- interp (experimental): the level at the peak's wavelength on a straight line between the two bases. Each base's level is first averaged over the 10 points on either side of it, not counting the base itself, to reduce noise. How this is calculated may change in a later version.
 
-**Base** sets which one the peak test uses: max (the default), avg, or min.
+**Base** sets which one the peak test uses: max (the default), avg, min, or interp.
 
 
 **Setting the criteria**

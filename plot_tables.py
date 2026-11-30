@@ -77,7 +77,7 @@ _PEAK_LABELS = {'Ch': (None, 'Ch'), 'Category': (None, 'Note'),
                 # window with a reference has it; the others pass 'IL' as
                 # absent to build_table and column_list.
                 'IL': ('Reference', 'IL (dB)')}
-for _b, _name in [('max', 'Max'), ('avg', 'Avg'), ('min', 'Min')]:
+for _b, _name in [('max', 'Max'), ('avg', 'Avg'), ('min', 'Min'), ('interp', 'Interp')]:
     _PEAK_LABELS[f'Depth_{_b}'] = (f'{_name} base', 'Depth (dB)')
     _PEAK_LABELS[f'FWHM_{_b}'] = (f'{_name} base', 'Width (pm)')
 
@@ -122,9 +122,10 @@ TABLES = {
         'labels': _PEAK_LABELS,
         'locked': 'x',
         'units': {'x': 'nm', 'y': 'dB|dBm', 'IL': 'dB', 'Depth_max': 'dB', 'FWHM_max': 'pm',
-                  'Depth_avg': 'dB', 'FWHM_avg': 'pm', 'Depth_min': 'dB', 'FWHM_min': 'pm'},
+                  'Depth_avg': 'dB', 'FWHM_avg': 'pm', 'Depth_min': 'dB', 'FWHM_min': 'pm',
+                  'Depth_interp': 'dB', 'FWHM_interp': 'pm'},
         # Depth: as fine as the peak and base powers it comes from.
-        'decimals': {'IL': 1, 'Depth_max': 3, 'Depth_avg': 3, 'Depth_min': 3},
+        'decimals': {'IL': 1, 'Depth_max': 3, 'Depth_avg': 3, 'Depth_min': 3, 'Depth_interp': 3},
         'striped': False,  # its rows have their own highlight colors
     },
     'passfail': {
@@ -370,7 +371,7 @@ DIALOG_SHOWN = {**DIALOG_OVERLAY, 'display': 'flex'}
 def caption(table, key, extra=(), base=None):
     """A table's caption: its name, grey note if any, and "Customize..." link.
     key: the range tab the table is in (plot.py's tab keys). base: the base
-    ('max', 'avg' or 'min') the table's numbers are measured from, named in
+    ('max', 'avg', 'min' or 'interp') the table's numbers are measured from, named in
     the title, e.g. "Peak test result (Max base)"; None for no base."""
     note = TABLES[table].get('note')
     title = [TABLES[table]['title'] + (f' ({base.capitalize()} base)' if base else '')]

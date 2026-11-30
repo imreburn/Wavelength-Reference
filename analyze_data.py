@@ -14,6 +14,9 @@ from structs import Peak, Width, Params
 
 log = logging.getLogger(__name__)
 
+# Samples on each side of a base that the interpolated base averages (#188).
+INTERP_HALF = 10
+
 def combine_scans(scans):
     """Combines multiple scans. If scans has one scan, it just return the scan as a combined data.
     - Unit is Watt
@@ -30,7 +33,16 @@ def combine_scans(scans):
             result[mask] = arr[mask]
         return result
 
-    return [combine(col) for col in zip(*scans)]    
+    return [combine(col) for col in zip(*scans)]
+
+
+def _side_level(y, i):
+    """Base i's level for the interpolated base (#188, experimental): the mean
+    of the INTERP_HALF samples on each side of it, leaving out the base itself,
+    which find_peaks picked for being the highest. Near an end of the range it
+    uses the samples that exist: a slice stops at the end by itself, but the
+    start needs max(0, ...), since a negative start counts from the end."""
+    return np.concatenate([y[max(0, i - INTERP_HALF):i], y[i + 1:i + 1 + INTERP_HALF]]).mean()
 
 
 def peak_detection(x: np.ndarray, tmp_y: np.ndarray, tune=None):
@@ -69,6 +81,20 @@ def peak_detection(x: np.ndarray, tmp_y: np.ndarray, tune=None):
     
     avg_widths, avg_fwhm_dbm, avg_l_ips, avg_r_ips = peak_widths(y, peak_indices, rel_height=0.5, prominence_data=(avg_peak_depths, left_bases_is, right_bases_is))
 
+    # Find peak depths - Interpolated (#188, experimental): from the straight
+    # line through the two bases' averaged levels, read at the peak. The
+    # samples are evenly spaced, so the line can run on sample indices. A base
+    # is always on its side of the peak, never at it, so frac can't divide by 0.
+    l_mean = np.array([_side_level(y, i) for i in left_bases_is])
+    r_mean = np.array([_side_level(y, i) for i in right_bases_is])
+    frac = (peak_indices - left_bases_is) / (right_bases_is - left_bases_is)
+    interp_peak_depths = y[peak_indices] - (l_mean + (r_mean - l_mean) * frac)
+
+    interp_widths, interp_fwhm_dbm, interp_l_ips, interp_r_ips = peak_widths(y, peak_indices, rel_height=0.5, prominence_data=(interp_peak_depths, left_bases_is, right_bases_is))
+
+    # Each base's level as plotted: the dip's bottom plus the depth.
+    bottom = tmp_y[peak_indices]
+
     return Peak(
         x_idx = peak_indices,
         x_nm  = x[peak_indices],
@@ -80,21 +106,35 @@ def peak_detection(x: np.ndarray, tmp_y: np.ndarray, tune=None):
             w_pm  = np.array([(w * d_x) * 1000 for w in max_widths]),
             w_y   = -max_fwhm_dbm,
             depth = max_peak_depths,
+            base  = bottom + max_peak_depths,
         ),
-        avg = Width(    
+        avg = Width(
             l_nm  = np.array([x[int(ip)] + (ip % 1.0) * d_x for ip in avg_l_ips]),
             r_nm  = np.array([x[int(ip)] + (ip % 1.0) * d_x for ip in avg_r_ips]),
             w_pm  = np.array([(w * d_x) * 1000 for w in avg_widths]),
             w_y   = -avg_fwhm_dbm,
             depth = avg_peak_depths,
+            base  = bottom + avg_peak_depths,
         ),
         min = Width(
             l_nm  = np.array([x[int(ip)] + (ip % 1.0) * d_x for ip in peak_properties['left_ips']]),
             r_nm  = np.array([x[int(ip)] + (ip % 1.0) * d_x for ip in peak_properties['right_ips']]),
             w_pm  = [(w * d_x) * 1000 for w in peak_properties['widths']],
             w_y   = -peak_properties['width_heights'],
-            depth = peak_properties['prominences']
+            depth = peak_properties['prominences'],
+            base  = bottom + peak_properties['prominences'],
         ),
+        interp = Width(
+            l_nm  = np.array([x[int(ip)] + (ip % 1.0) * d_x for ip in interp_l_ips]),
+            r_nm  = np.array([x[int(ip)] + (ip % 1.0) * d_x for ip in interp_r_ips]),
+            w_pm  = np.array([(w * d_x) * 1000 for w in interp_widths]),
+            w_y   = -interp_fwhm_dbm,
+            depth = interp_peak_depths,
+            base  = bottom + interp_peak_depths,
+        ),
+        # Flipped back to the plot's sign, like w_y.
+        l_mean = -l_mean,
+        r_mean = -r_mean,
     )
 
 def find_bandwidth(wl, tmp_dbm, idx, y_offset, search_range):
@@ -155,7 +195,7 @@ def exam_peak(pk: Peak, params: Params, r):
     The wavelength range picks the peak: of the peaks inside it (both ends
     included), the one with the largest Depth_max, whatever the base. That
     peak's depth and width, measured from params.crit_base[r] ('max', 'avg',
-    or 'min': Depth_avg and FWHM_avg in the peak table for 'avg', and so on),
+    'min' or 'interp': Depth_avg and FWHM_avg in the peak table for 'avg', and so on),
     are then checked against the depth and width ranges. A depth or width
     range left at 0 to 0 isn't checked.
 

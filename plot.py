@@ -151,6 +151,9 @@ LINE_COLORS = [
     '#E63946', '#457B9D', '#F4A261', '#264653', '#8E44AD', '#16A085',
 ]
 MARKER_BORDER = dict(width=1, color='#333')   # the outline of every marker symbol
+# The interpolated base's markers, line and width markers (#188): a color no
+# other trace uses.
+INTERP_COLOR = '#6D4C41'
 
 # ------------------------------------------------------------------
 # Right sidebar styles. The container sets the 14px default font, which
@@ -267,6 +270,7 @@ def _zoomed(relayout, view):
 # only item.
 SH_ALL = {
     'peak': [('peak', 'Peak'), ('lbase', 'Peak:Left base'), ('rbase', 'Peak:Right base'),
+             ('ibase', 'Peak:Interp base'),
              # The two tables in their on-screen order: the test result first,
              # without its caption's "(Max base)": this one item hides the table
              # in every tab, and each range has its own base.
@@ -274,7 +278,7 @@ SH_ALL = {
              # Keeps "table" here, unlike the table's own caption ("Peak").
              ('table', 'Peak table')],
     'width': [('max', 'Width (max base)'), ('avg', 'Width (avg base)'),
-              ('min', 'Width (min base)')],
+              ('min', 'Width (min base)'), ('interp', 'Width (interp base)')],
     'other': [('il', 'Insertion loss')],
 }
 
@@ -373,7 +377,8 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
     exam = exam_peak(pk, params, r)
     exam_out, exam_idx = exam['verdict'], exam['peak']
     if pk is not None:
-        # data[5..10] — peak annotation traces (Peaks, L/R bases, FWHM max/avg/min).
+        # data[5..12] — peak annotation traces (Peaks, L/R bases, FWHM max/avg/min,
+        # then the interpolated base and its FWHM).
         # A peak is labeled with its name (pt.peak_name, its wavelength), and
         # each base with its peak's name, its side and its power, like
         # "1568.0:R(y:−2.257)", so a base two peaks share gets two labels.
@@ -390,6 +395,20 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
 
         initial_fig.add_scatter(x=np.concatenate([pk.min.l_nm, pk.min.r_nm]), y=np.concatenate([pk.min.w_y, pk.min.w_y]), mode='markers', name="Width (min base)", visible=True, marker=dict(size=8, color='#8E44AD', symbol='hexagon', line=MARKER_BORDER))
 
+        # The interpolated base (#188, experimental): per peak, the left base's
+        # averaged level, the level on the line at the peak and the right base's
+        # averaged level, joined by that dashed line, with a gap (NaN) before
+        # the next peak. Values on hover only, no labels.
+        gap = np.full(len(pk.x_nm), np.nan)
+        initial_fig.add_scatter(
+            x=np.column_stack([wl[pk.l_idx], pk.x_nm, wl[pk.r_idx], gap]).ravel(),
+            y=np.column_stack([pk.l_mean, pk.interp.base, pk.r_mean, gap]).ravel(),
+            mode='lines+markers', name='Peak:Interp base',
+            line=dict(color=INTERP_COLOR, width=1, dash='dash'),
+            marker=dict(size=8, color=INTERP_COLOR, symbol='diamond-tall', line=MARKER_BORDER))
+
+        initial_fig.add_scatter(x=np.concatenate([pk.interp.l_nm, pk.interp.r_nm]), y=np.concatenate([pk.interp.w_y, pk.interp.w_y]), mode='markers', name="Width (interp base)", visible=True, marker=dict(size=8, color=INTERP_COLOR, symbol='pentagon', line=MARKER_BORDER))
+
         peak_dict = {
             "x"           : np.round(pk.x_nm, decimals=7),
             "y"           : np.round(dbm[pk.x_idx], decimals=5),
@@ -399,6 +418,8 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
             "FWHM_avg"    : np.round(pk.avg.w_pm, decimals=3),
             "Depth_min"   : np.round(pk.min.depth, decimals=5),
             "FWHM_min"    : np.round(pk.min.w_pm, decimals=3),
+            "Depth_interp": np.round(pk.interp.depth, decimals=5),
+            "FWHM_interp" : np.round(pk.interp.w_pm, decimals=3),
                      }
 
         peak_df = pd.DataFrame(peak_dict)
@@ -502,10 +523,12 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
     _style_figure(initial_fig)
 
     # The plot trace behind each "Show / Hide" item: data[5] the peaks,
-    # [6]/[7] their left/right bases, [8..10] the max/avg/min-base widths
-    # (fixed indices). The items this tab has (sh_keys) are those, the Peak
-    # table with them, and the Peak test result when the test is on.
-    SH_TRACES = {'peak': 5, 'lbase': 6, 'rbase': 7, 'max': 8, 'avg': 9, 'min': 10} if pk is not None else {}
+    # [6]/[7] their left/right bases, [8..10] the max/avg/min-base widths,
+    # [11] the interpolated base and [12] its widths (fixed indices). The
+    # items this tab has (sh_keys) are those, the Peak table with them, and
+    # the Peak test result when the test is on.
+    SH_TRACES = ({'peak': 5, 'lbase': 6, 'rbase': 7, 'max': 8, 'avg': 9, 'min': 10,
+                  'ibase': 11, 'interp': 12} if pk is not None else {})
     if il_idx is not None:
         SH_TRACES['il'] = il_idx
     sh_keys = (set(SH_TRACES) | ({'table'} if pk is not None else set())
@@ -577,25 +600,28 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
     def _row_values(peak, m2):
         """Item key -> value for a row with this peak; a value it doesn't have
         is missing. A detected peak has no custom values, and the custom peak
-        (the Bandwidth markers: B1 the peak, B2 the base) has no max, avg or
-        min ones. Full precision: the dialog rounds them for display and Save."""
+        (the Bandwidth markers: B1 the peak, B2 the base) has no max, avg, min
+        or interp ones. A base value is the level its depth is measured from
+        (#185), in dB with a reference and dBm without. Full precision: the
+        dialog rounds them for display and Save."""
         values = dict(_sweep_values)
         _, kind, *number = (peak or '::').split(':')
         if kind == 'custom':
             if _has_custom(m2):
                 base_y = m2['base']['y']
                 values.update(wl=m2['x'], depth_custom=base_y - m2['y'],
-                              width_custom=m2.get('width_pm'))
+                              width_custom=m2.get('width_pm'), base_custom=base_y)
                 if params.reference:
                     # Negated like IL, so a base above the reference reads as a gain.
                     values['il_custom'] = -base_y
         elif kind == 'peak' and pk is not None:
             i = int(number[0]) - 1
             values['wl'] = float(pk.x_nm[i])
-            for base in ('max', 'avg', 'min'):
+            for base in ('max', 'avg', 'min', 'interp'):
                 widths = getattr(pk, base)
                 values[f'depth_{base}'] = float(widths.depth[i])
                 values[f'width_{base}'] = float(widths.w_pm[i])
+                values[f'base_{base}'] = float(widths.base[i])
         return values
 
     # ------------------------------------------------------------------
