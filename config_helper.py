@@ -253,7 +253,7 @@ The config window writes this file (Manage Presets). Change values only,
 never the keys. Units are part of the keys; "lambda" is the wavelength.
 lambda_start_nm and lambda_stop_nm list one value per wavelength range.
 The peak test keys list one [min, max] pair per range. 0 means "not set".
-peak_base lists "max", "avg", or "min" per range."""
+peak_base lists "max", "avg", "min", or "interp" (experimental) per range."""
 
 
 def preset_path(source):

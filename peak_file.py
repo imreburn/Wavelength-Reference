@@ -94,11 +94,20 @@ ITEMS = [
     Item('depth_max',    'Depth, Max (dB)',    'Peak', 3),
     Item('depth_avg',    'Depth, Avg (dB)',    'Peak', 3),
     Item('depth_min',    'Depth, Min (dB)',    'Peak', 3),
+    Item('depth_interp', 'Depth, Interp (dB)', 'Peak', 3),   # experimental (#188)
     Item('depth_custom', 'Depth, Custom (dB)', 'Peak', 3),
     Item('width_max',    'Width, Max (pm)',    'Peak', 1),
     Item('width_avg',    'Width, Avg (pm)',    'Peak', 1),
     Item('width_min',    'Width, Min (pm)',    'Peak', 1),
+    Item('width_interp', 'Width, Interp (pm)', 'Peak', 1),
     Item('width_custom', 'Width, Custom (pm)', 'Peak', 1),
+    # The level each depth is measured from (#185): dB with a reference, dBm
+    # without, so a file can have both.
+    Item('base_max',     'Base, Max (dB|dBm)',    'Peak', 3),
+    Item('base_avg',     'Base, Avg (dB|dBm)',    'Peak', 3),
+    Item('base_min',     'Base, Min (dB|dBm)',    'Peak', 3),
+    Item('base_interp',  'Base, Interp (dB|dBm)', 'Peak', 3),
+    Item('base_custom',  'Base, Custom (dB|dBm)', 'Peak', 3),
     Item('il',           'IL (dB)',            'Peak', 1),
     Item('il_custom',    'IL, Custom (dB)',    'Peak', 1),
     Item('wl_start',     'λ Start (nm)',       'Sweep'),

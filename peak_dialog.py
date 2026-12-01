@@ -53,8 +53,8 @@ FOLDER_CHARS = 60   # a longer folder is shortened in the File menu
 # the end of the first line. Any other header is one line.
 TWO_LINES = {
     **{f'{q}_{b}': (f'{q.capitalize()},', f'{b.capitalize()} ({u})')
-       for q, u in (('depth', 'dB'), ('width', 'pm'))
-       for b in ('max', 'avg', 'min', 'custom')},
+       for q, u in (('depth', 'dB'), ('width', 'pm'), ('base', 'dB|dBm'))
+       for b in ('max', 'avg', 'min', 'interp', 'custom')},
     'il_custom':   ('IL,', 'Custom (dB)'),
     'wl_start':    ('λ Start', '(nm)'),
     'wl_stop':     ('λ Stop', '(nm)'),

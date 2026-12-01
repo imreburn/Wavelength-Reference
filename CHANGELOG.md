@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- "interp" base (experimental): depth and width measured from a straight line between the two bases, each base averaged over the 10 points on either side of it. It's in the peak table, the plot, the peak test's Base and "Save Peak Info". ([#188](https://github.com/imreburn/Wavelength-Reference/issues/188))
+- "Base, Max/Avg/Min/Interp/Custom (dB|dBm)" in the "Add Column…" list of "Save Peak Info": the level each depth is measured from. ([#185](https://github.com/imreburn/Wavelength-Reference/issues/185))
+
 ### Changed
 
 - The Power Readout shows every reading above 0 W, down to the power meter's limit (about -110 dBm). A reading of 0 W or less shows "—" and "≈ 0 W", which stay for 2 seconds so the channel doesn't flicker. Previously, any reading below -100 dBm was displayed as "-100 dBm"
