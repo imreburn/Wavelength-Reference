@@ -59,6 +59,9 @@ _hidden_peaks = {}
 # Also remembered: the Show / hide items left unticked, by key (e.g. 'lbase'),
 # kept even through a sweep that doesn't have the item.
 _hidden_items = set()
+# Also remembered: each range tab's Baseline View height, by tab key like the
+# hidden peaks (#129). Its checkbox isn't: every window starts in the normal view.
+_ripple_heights = {}
 
 # Page template: Dash's default plus one style block. Buttons and form fields
 # don't inherit the page font by default, so they're told to. The pf- rules
@@ -144,6 +147,22 @@ def _label_error(text):
 
 MAX_DISPLAY  = 10000  # max points rendered at once for the spectrum
 
+# Baseline View (#129, experimental): a range tab's y-axis shows a fixed View
+# Height down from the highest point of channel 1, plus a gap of RIPPLE_GAP
+# times the height above and below. Its labeled gridlines follow the height:
+# RIPPLE_GRIDS lists (the tallest height, the step) in order. Above the last
+# height, labels go every RIPPLE_COARSE_GRID dB with unlabeled minor lines
+# every RIPPLE_MINOR_GRID dB, so the labels don't overlap.
+RIPPLE_HEIGHT = 0.01                              # the View Height to start with (dB)
+RIPPLE_HEIGHT_MIN, RIPPLE_HEIGHT_MAX = 0.01, 0.5  # the field's limits (dB)
+RIPPLE_HEIGHT_STEP = 0.01
+RIPPLE_GAP = 0.05
+RIPPLE_GRIDS = ((0.02, 0.005), (0.2, 0.01))       # (up to this height, gridline step), dB
+RIPPLE_COARSE_GRID = 0.05
+RIPPLE_MINOR_GRID = 0.01
+# View Height's label and field, while the Baseline View box is unchecked.
+RIPPLE_HEIGHT_HIDDEN = {'display': 'none'}
+
 # Every line is solid; each line (main, reference or scan) gets its own
 # color, assigned in draw order from this palette.
 LINE_COLORS = [
@@ -172,9 +191,9 @@ INPUT_STYLE_FULL = {**INPUT_STYLE, 'width': '100%'}
 # mode is Delta (show_bandwidth_settings), which is also where it starts.
 BW_SETTINGS_STYLE = {'marginTop': '10px', 'width': '140px'}
 BW_SETTINGS_HIDDEN = {**BW_SETTINGS_STYLE, 'display': 'none'}
-# A tab's part of the right sidebar (Plot sampling and Click mode): spaced
-# like the sidebar's own sections, so it reads as two more of them. Only the
-# open tab's part shows.
+# A tab's part of the right sidebar (Plot sampling, Ripple in a range tab,
+# and Click mode): spaced like the sidebar's own sections, so it reads as
+# more of them. Only the open tab's part shows.
 PANEL_STYLE = {'display': 'flex', 'flexDirection': 'column', 'gap': '20px'}
 PANEL_HIDDEN = {**PANEL_STYLE, 'display': 'none'}
 # The tab bar over the plot, with two or more ranges: tabs as wide as their
@@ -262,6 +281,36 @@ def _zoomed(relayout, view):
         return False
     return True
 
+
+def _ripple_height_ok(height):
+    """Whether the View Height field's value can be used: a number within the
+    field's limits. Dash sends None for an empty or rejected entry."""
+    return (isinstance(height, (int, float)) and not isinstance(height, bool)
+            and RIPPLE_HEIGHT_MIN <= height <= RIPPLE_HEIGHT_MAX)
+
+
+def _ripple_yaxis(top, height):
+    """A range tab's y-axis while Baseline View is on (#129): `height` dB down
+    from `top`, the highest point, plus the gap above and below. It's locked
+    (fixedrange), so zooming, panning and Autoscale change only x. Its own
+    uirevision, new for each view, makes Plotly take this range even after
+    the user zoomed y by hand."""
+    gap = RIPPLE_GAP * height
+    step = next((s for tallest, s in RIPPLE_GRIDS if height <= tallest), None)
+    yaxis = dict(range=[top - height - gap, top + gap], autorange=False, fixedrange=True,
+                 tickmode='linear', tick0=0, dtick=step, minor=dict(showgrid=False),
+                 uirevision=f'ripple {height}')
+    if step is None:
+        yaxis.update(dtick=RIPPLE_COARSE_GRID,
+                     minor=dict(tickmode='linear', tick0=0, dtick=RIPPLE_MINOR_GRID, showgrid=True))
+    return yaxis
+
+
+# A range tab's y-axis with Baseline View off: unlocked, with Plotly's own
+# range and gridlines. tickmode must be set, since dtick stays in the figure.
+RIPPLE_OFF_YAXIS = dict(autorange=True, fixedrange=False, tickmode='auto',
+                        minor=dict(showgrid=False), uirevision='ripple off')
+
 # Everything the "Show / Hide" popup can list, as (value, label) per group,
 # in its order. A window lists an item only when one of its tabs has it (see
 # _range_tab's sh_keys): peaks found, peak test criteria set (the table
@@ -297,7 +346,7 @@ def _table_absent(params):
 
 def _range_tab(app, key, raw_w: Dataset, params: Params, r):
     """Range r's tab: its plot, the tables under it, its part of the right
-    sidebar (Plot sampling and Click mode), and the callbacks behind them.
+    sidebar (Plot sampling, Ripple and Click mode), and the callbacks behind them.
     raw_w is the range's data.
 
     Every component id ends in "-<key>" (spectrum-1, markers-store-1, ...),
@@ -522,6 +571,13 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
 
     _style_figure(initial_fig)
 
+    # Baseline View (#129, experimental): off in every new window, with the
+    # height this range's tab had last (else the starting one). Its top is
+    # the highest point of channel 1 over the whole range, where the
+    # insertion loss marker sits.
+    ripple = {'on': False, 'height': _ripple_heights.get(key, RIPPLE_HEIGHT)}
+    ripple_top = float(np.nanmax(dbm))
+
     # The plot trace behind each "Show / Hide" item: data[5] the peaks,
     # [6]/[7] their left/right bases, [8..10] the max/avg/min-base widths,
     # [11] the interpolated base and [12] its widths (fixed indices). The
@@ -625,11 +681,35 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
         return values
 
     # ------------------------------------------------------------------
-    # This tab's part of the right sidebar: Plot sampling and Click mode,
-    # each under a bold title. The window puts the Label/SN above them.
+    # This tab's part of the right sidebar: Plot sampling, Ripple and Click
+    # mode, each under a bold title. The window puts the Label/SN above them.
     # ------------------------------------------------------------------
     panel = html.Div([
         _plot_sampling(rid('max-display-input')),
+        # Ripple (#129, experimental): Baseline View shows only the top View
+        # Height of channel 1, to check its flat part for ripple
+        # (apply_ripple_view). The box starts unchecked, and View Height shows
+        # only while it's checked; the height carries over to this range's tab
+        # in the next window. Above Click Mode, which grows in Bandwidth mode.
+        html.Div([
+            html.Label(["Ripple ", html.Span("(Beta)", style={'fontSize': '11px'})],
+                       style=HEADING_STYLE),
+            dcc.Checklist(
+                id=rid('ripple-view'),
+                options=[{'label': ' Baseline View (V)', 'value': 'on'}],
+                value=[]),
+            html.Div([
+                html.Label("View Height (dB)",
+                           style={**NOTE_STYLE, 'marginTop': '12px', 'marginBottom': '4px'}),
+                dcc.Input(
+                    id=rid('ripple-height'),
+                    type='number', min=RIPPLE_HEIGHT_MIN, max=RIPPLE_HEIGHT_MAX,
+                    step=RIPPLE_HEIGHT_STEP, value=ripple['height'],
+                    debounce=True,
+                    style=INPUT_STYLE,
+                ),
+            ], id=rid('ripple-height-box'), style=RIPPLE_HEIGHT_HIDDEN),
+        ]),
         html.Div([
             html.Label("Click Mode", style=HEADING_STYLE),
             dcc.RadioItems(
@@ -1060,6 +1140,36 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
         _patch_delta_line(patched, markers or [])
         return patched
 
+    # Baseline View (#129): the checkbox and View Height set this tab's y-axis
+    # (_ripple_yaxis), and the box shows or hides View Height. The height is
+    # remembered for this range's tab in the next window. A height that can't
+    # be used changes nothing, and a new height changes the plot only while
+    # the box is checked. Only the y-axis changes, so the curves aren't
+    # resampled.
+    @app.callback(
+        Output(rid('spectrum'), 'figure', allow_duplicate=True),
+        Output(rid('ripple-height-box'), 'style'),
+        Input(rid('ripple-view'), 'value'),
+        Input(rid('ripple-height'), 'value'),
+        prevent_initial_call=True,
+    )
+    def apply_ripple_view(view, height):
+        if callback_context.triggered_id == rid('ripple-height'):
+            if not _ripple_height_ok(height) or height == ripple['height']:
+                return dash.no_update, dash.no_update
+            ripple['height'] = _ripple_heights[key] = height
+            if not ripple['on']:
+                return dash.no_update, dash.no_update
+            box = dash.no_update
+        else:
+            ripple['on'] = bool(view)
+            box = {} if ripple['on'] else RIPPLE_HEIGHT_HIDDEN
+        yaxis = _ripple_yaxis(ripple_top, ripple['height']) if ripple['on'] else RIPPLE_OFF_YAXIS
+        patched = Patch()
+        for name, value in yaxis.items():
+            patched['layout']['yaxis'][name] = value
+        return patched, box
+
     # Show / hide (the window's popup): this tab's plot items and its Pass/Fail
     # table. The window remembers the choices for the next plot window.
     @app.callback(
@@ -1450,9 +1560,9 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     for t in every_tab:
         t.panel.style = PANEL_STYLE if t is every_tab[0] else PANEL_HIDDEN
 
-    # Three sections, top to bottom: Label/SN, then the tab's Plot sampling
-    # and Click mode (its panel), each under a bold title. Show / hide lives
-    # in its own popup (menu bar, H).
+    # The sections, top to bottom: Label/SN, then the tab's Plot sampling,
+    # Ripple (range tabs only) and Click mode (its panel), each under a bold
+    # title. Show / hide lives in its own popup (menu bar, H).
     right_sidebar = html.Div([
         # The sweep's label, which the user can change here (update_label).
         # Below it, what happened to the last change. That line is always two
@@ -2247,9 +2357,12 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     }
     # The same for a button every tab has (id = name-<tab key>): the key
     # clicks the open tab's one, the only one on screen (the other tabs'
-    # panels are display: none, so their offsetParent is null).
+    # panels are display: none, so their offsetParent is null). For a
+    # checkbox (Baseline View, range tabs only), the key clicks the box itself,
+    # and a held key clicks it only once.
     TAB_KEY_SHORTCUTS = {
         'c': 'clear-btn',
+        'v': 'ripple-view',
     }
     app.clientside_callback(
         """
@@ -2311,6 +2424,10 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
                         : Array.prototype.find.call(
                               document.querySelectorAll('[id^="' + tabName + '-"]'),
                               function(b) { return b.offsetParent !== null; });
+                    if (btn && btn.tagName !== 'BUTTON') {
+                        if (e.repeat) return;
+                        btn = btn.querySelector('input[type=checkbox]');
+                    }
                     if (btn) btn.click();
                 });
             }
@@ -2393,12 +2510,18 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # resample callback redraws the curves for the full sweep. A reset sent from
     # the server wouldn't be reported, leaving the zoomed-in sampling in place.
     # The plot is the open tab's: a tab's graph (spectrum-<key>) is on the page
-    # only while its tab is open.
+    # only while its tab is open. A locked y-axis (Baseline View) keeps its
+    # range, as it does with Autoscale and a double-click: a call from code
+    # isn't stopped by the lock, so this skips it.
     app.clientside_callback(
         """
         function(n) {
             var gd = document.querySelector('[id^="spectrum-"] .js-plotly-plot');
-            if (gd) Plotly.relayout(gd, {'xaxis.autorange': true, 'yaxis.autorange': true});
+            if (gd) {
+                var reset = {'xaxis.autorange': true};
+                if (!(gd.layout.yaxis && gd.layout.yaxis.fixedrange)) reset['yaxis.autorange'] = true;
+                Plotly.relayout(gd, reset);
+            }
             return window.dash_clientside.no_update;
         }
         """,
