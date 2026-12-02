@@ -135,11 +135,18 @@ def advance_label():
     sweep has finished; a cancelled or failed sweep never gets here, so its
     numbers are kept for the retry. Past the digit limit, the reopened window
     refuses to Run."""
+    _move_counters(1)
+
+
+def _move_counters(by):
+    """Set the label and sublabel counters `by` past the numbers the last Run
+    used: 1 for the next ones (advance_label), 0 for the same ones again
+    (relabel's Retake). A counter the Run didn't have is left alone."""
     if _state["label_n"] is not None:
-        _last["info"]["start"] = str(_state["label_n"] + 1)
+        _last["info"]["start"] = str(_state["label_n"] + by)
     sub = _state["sub"]
     if sub and sub["n"] is not None:
-        _last["info"]["sub_start"] = str(sub["n"] + 1)
+        _last["info"]["sub_start"] = str(sub["n"] + by)
 
 
 def _counter_of(label):
@@ -159,10 +166,10 @@ def _label_moved(label):
     return n - _state["label_n"]
 
 
-def relabel(run_label, label):
+def relabel(run_label, label, retake=False):
     """Carry a label changed in the graph window over to the counter. main.py
-    calls this once the window has closed, with the label Run gave the sweep
-    and the one it ended with.
+    calls this once the window has closed, with the label Run gave the sweep,
+    the one it ended with, and the window's Retake box (#194).
 
     With "Add Label/SN" off, a change is for that sweep only. A change that keeps
     the prefix and only changes the counter (the same number of digits) moves
@@ -172,16 +179,26 @@ def relabel(run_label, label):
     the next window shows why, and this returns that message, so main.py
     doesn't auto-run. Otherwise it returns None. A counter moved past the
     digit limit is refused at Run, as usual.
+
+    With retake, the sweep is to be measured again, so the counters don't
+    move on: the next label is the one the window ended with (SN05, or SN04
+    after the change above), or the Run's when a change is discarded, and
+    the sublabel goes with it.
     """
     info = _last.get("info", {})
-    if not info.get("add_label") or label == run_label:
+    if not info.get("add_label"):
+        return None
+    step = 0 if retake else 1
+    if retake:
+        _move_counters(0)    # back on the Run's numbers (advance_label moved them on)
+    if label == run_label:
         return None
     n = _counter_of(label)
     if n is not None:
-        info["start"] = str(n + 1)
+        info["start"] = str(n + step)
         moved, sub = _label_moved(label), _state["sub"]
         if moved is not None and sub and sub["n"] is not None:
-            info["sub_start"] = str(sub["n"] + moved + 1)
+            info["sub_start"] = str(sub["n"] + moved + step)
         return None
     _state["notice"] = MSG_LABEL_NOTICE
     return _state["notice"]

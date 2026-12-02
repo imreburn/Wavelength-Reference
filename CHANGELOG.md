@@ -4,13 +4,15 @@
 
 ### Added
 
-- "interp" base (experimental): depth and width measured from a straight line between the two bases, each base averaged over the 10 points on either side of it. It's in the peak table, the plot, the peak test's Base and "Save Peak Info". ([#188](https://github.com/imreburn/Wavelength-Reference/issues/188))
-- "Base, Max/Avg/Min/Interp/Custom (dB|dBm)" in the "Add Column…" list of "Save Peak Info": the level each depth is measured from. ([#185](https://github.com/imreburn/Wavelength-Reference/issues/185))
-- "Baseline View (V)" in the graph window's sidebar, under "Ripple (Beta)": the plot shows only its top 0.01 dB, with a gridline every 0.005 dB, to check the flat part for ripple. Each range keeps its own View Height until the program closes. ([#129](https://github.com/imreburn/Wavelength-Reference/issues/129))
+- "interp" base (Experimental): First, draw a straight line between the two bases, where each base is averaged over the 20 points (10 points each on left and right side of it.) The "interp" base is the placed on the line at the peak wavelength. The depth and width are calculated based on this base. ([#188](https://github.com/imreburn/Wavelength-Reference/issues/188))
+- "Base, Max/Avg/Min/Interp/Custom (dB|dBm)" in the "Add Column…" list of "Save Peak Info": showing y where each depth is measured from. ([#185](https://github.com/imreburn/Wavelength-Reference/issues/185))
+- "Baseline View (V)" in the graph window's sidebar, under "Ripple": the plot shows only its top 0.01 dB, with a gridline every 0.005 dB, to check the flat part for ripple. Each range keeps its own View Height until the program closes. ([#129](https://github.com/imreburn/Wavelength-Reference/issues/129))
+- "Retake" checkbox in the graph window, under Label/SN: the next sweep gets the same label and sublabel, and the Save Peak Info reminder is skipped. ([#194](https://github.com/imreburn/Wavelength-Reference/issues/194))
+- The graph window shows "Label/SN: <label>" above the plot.
 
 ### Changed
 
-- The Power Readout shows every reading above 0 W, down to the power meter's limit (about -110 dBm). A reading of 0 W or less shows "—" and "≈ 0 W", which stay for 2 seconds so the channel doesn't flicker. Previously, any reading below -100 dBm was displayed as "-100 dBm"
+- The Power Readout shows every reading above 0 W, down to the power meter's limit (about -110 dBm). A raw reading of 0 W or less shows "≈ 0 W" ("—" under the dBm column), which stay for 2 seconds so the channel doesn't flicker. Previously, any reading below -100 dBm was displayed as "< -100 dBm"
 
 ### Fixed
 

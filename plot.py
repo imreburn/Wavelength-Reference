@@ -241,6 +241,15 @@ def _style_figure(fig):
     fig.update_yaxes(showspikes=True, spikemode="across", spikecolor="gray", spikethickness=1)
 
 
+def _label_title(label):
+    """A plot's title: the sweep's label (the Label/SN field), centered over
+    the plot area in the top margin, so it stays off the lines and doesn't
+    move with a zoom. No text without a label."""
+    return dict(text=f'Label/SN: {label}' if label else '',
+                x=0.5, xref='paper', xanchor='center', y=1, yref='paper', yanchor='bottom',
+                pad=dict(b=6), font=dict(size=14, weight='bold'))
+
+
 def _plot_sampling(input_id):
     """The sidebar's Plot sampling section, with its Max points field."""
     return html.Div([
@@ -692,8 +701,7 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
         # only while it's checked; the height carries over to this range's tab
         # in the next window. Above Click Mode, which grows in Bandwidth mode.
         html.Div([
-            html.Label(["Ripple ", html.Span("(Beta)", style={'fontSize': '11px'})],
-                       style=HEADING_STYLE),
+            html.Label("Ripple", style=HEADING_STYLE),
             dcc.Checklist(
                 id=rid('ripple-view'),
                 options=[{'label': ' Baseline View (V)', 'value': 'on'}],
@@ -1491,12 +1499,12 @@ def _overview_tab(app, tabs):
 
     # Like a range tab's, for the window; nothing to show or hide here.
     return SimpleNamespace(key=key, id=rid, content=content, panel=panel, stores=stores,
-                           sh_keys=set(), peak_rows=[], watt_figure=_watt_figure)
+                           sh_keys=set(), peak_rows=[], figure=fig, watt_figure=_watt_figure)
 
 
 def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title="Absorption Spectrum",
                  autosaved_to=None, autosave_error=None, remind_save_peak=False,
-                 sublabel_for=None):
+                 sublabel_for=None, offer_retake=False):
     """
     Parameters
     ----------
@@ -1514,6 +1522,17 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         label -> the sublabel that goes with it (config_window.sublabel_for),
         so a change to the Label field moves params.sublabel's counter with
         the label's. None (PlotSweep) leaves the sublabel as it is.
+    offer_retake : bool
+        Show the Retake box under Label/SN (#194), for a sweep the app just
+        ran. Off for PlotSweep, which has no next sweep.
+
+    Returns
+    -------
+    (repeat, retake) : (bool, bool)
+        repeat is True for Close & Repeat, which auto-Runs the next sweep.
+        retake is True when the window closed with Retake checked, in any
+        way (its own X too): main.py then keeps the counters, so the next
+        sweep gets the same label (config_window.relabel).
 
     Notes
     -----
@@ -1535,6 +1554,8 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # (it was opened by Close & Repeat) or just closes (Close Window).
     _peak_saved = {'ok': False}
     _reminder = {'repeat': False}
+    # The Retake box (offer_retake) as the window closes, for main.py.
+    _retake = {'on': False}
 
     # Dash callbacks run on the Flask server thread; an unhandled exception
     # there is caught by Dash and would otherwise surface only as an HTTP 500 in
@@ -1559,6 +1580,9 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # Only the open tab's part of the sidebar shows (switch_tab).
     for t in every_tab:
         t.panel.style = PANEL_STYLE if t is every_tab[0] else PANEL_HIDDEN
+    # The sweep's label over every tab's plot. update_label keeps it current.
+    for t in every_tab:
+        t.figure.update_layout(title=_label_title(params.label))
 
     # The sections, top to bottom: Label/SN, then the tab's Plot sampling,
     # Ripple (range tabs only) and Click mode (its panel), each under a bold
@@ -1576,6 +1600,13 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
                      style={**NOTE_STYLE, 'marginTop': '4px', 'lineHeight': '1.2', 'height': '2.4em',
                             'display': '-webkit-box', 'WebkitBoxOrient': 'vertical',
                             'WebkitLineClamp': '2', 'overflow': 'hidden'}),
+            # Retake (#194): this sweep is to be measured again. Its counters
+            # stay, so the next sweep gets the same label and sublabel (main.py,
+            # config_window.relabel), and Close Window and Close & Repeat skip
+            # the Save Peak Info reminder. Every window starts with it off. It's
+            # hidden in PlotSweep, which has no next sweep (offer_retake).
+            dcc.Checklist(id='retake-box', options=[{'label': ' Retake', 'value': 'on'}], value=[],
+                          style={'marginTop': '6px'} if offer_retake else {'display': 'none'}),
         ]),
         *[t.panel for t in every_tab],
     # A fixed width, so the graph beside it doesn't resize when the Bandwidth
@@ -2178,20 +2209,32 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         if window is not None:
             window.destroy()
 
+    # The Retake box, noted as it changes, so a window closed with its own X
+    # still reports it.
+    @app.callback(
+        Input('retake-box', 'value'),
+        prevent_initial_call=True,
+    )
+    def note_retake(value):
+        _retake['on'] = bool(value)
+
     # Close & Repeat (the menu bar's, Power Readout's, or Enter) and Close
-    # Window (or W). With the reminder on and no Save Peak Info gone through
-    # in this window, they show the reminder instead, and its Proceed closes
-    # the window the way the button would have.
+    # Window (or W). With the reminder on, no Save Peak Info gone through in
+    # this window and Retake unchecked, they show the reminder instead, and
+    # its Proceed closes the window the way the button would have. They read
+    # the Retake box themselves, in case it was clicked just before.
     @app.callback(
         Output('save-reminder-modal', 'style'),
         Input('repeat-btn', 'n_clicks'),
         Input('readout-repeat-btn', 'n_clicks'),
         Input('close-btn', 'n_clicks'),
+        State('retake-box', 'value'),
         prevent_initial_call=True,
     )
-    def on_close_or_repeat(_menu_repeat, _readout_repeat, _close):
+    def on_close_or_repeat(_menu_repeat, _readout_repeat, _close, retake):
         repeat = callback_context.triggered_id != 'close-btn'
-        if remind_save_peak and not _peak_saved['ok']:
+        _retake['on'] = bool(retake)
+        if remind_save_peak and not _peak_saved['ok'] and not _retake['on']:
             _reminder['repeat'] = repeat
             return REMINDER_SHOWN
         _close_window(repeat)
@@ -2894,11 +2937,12 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # window closes (config_window.relabel). A label that can't go into a file
     # name isn't used: the last good one stays. The sublabel follows it
     # (sublabel_for): a label counter moved back by one moves the sublabel's
-    # counter back by one too.
+    # counter back by one too. Every tab's plot title shows the label in use.
     _run_label = params.label or ''
 
     @app.callback(
         Output('label-status', 'children'),
+        *[Output(t.id('spectrum'), 'figure', allow_duplicate=True) for t in every_tab],
         Input('label-input', 'value'),
         prevent_initial_call=True,
     )
@@ -2907,15 +2951,23 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         error = _label_error(text)
         if error:
             used = f" Still using {params.label}." if params.label else " Still no label."
-            return html.Span(error + used, style={'color': '#c0392b'})
+            return (html.Span(error + used, style={'color': '#c0392b'}),
+                    *[dash.no_update for _ in every_tab])
         params.label = text or None
         if sublabel_for and params.sublabel:
             params.sublabel = sublabel_for(params.label) or params.sublabel
+        titles = []
+        for _ in every_tab:
+            patched = Patch()
+            patched['layout']['title']['text'] = _label_title(params.label)['text']
+            titles.append(patched)
         if not text:
-            return "Label removed."
-        if text == _run_label:
-            return f"Back to the original label: {text}"
-        return f"Label updated: {text}"
+            status = "Label removed."
+        elif text == _run_label:
+            status = f"Back to the original label: {text}"
+        else:
+            status = f"Label updated: {text}"
+        return (status, *titles)
 
     # Power-readout modal. Opening starts the readout (unless Use Power Readout
     # is off) and enables the poll, which runs while the modal is open, also
@@ -3276,9 +3328,10 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     if readout is not None:
         readout.stop()
 
-    # True when the user clicked Repeat (or pressed Enter); the caller uses this
-    # to auto-Run the next sweep. False on a normal window close.
-    return _repeat['flag']
+    # repeat: True when the user clicked Repeat (or pressed Enter); the caller
+    # uses this to auto-Run the next sweep. False on a normal window close.
+    # retake: the Retake box as the window closed.
+    return _repeat['flag'], _retake['on']
 
 
 # ---------------------------------------------------------------------------
