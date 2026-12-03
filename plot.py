@@ -59,6 +59,9 @@ _hidden_peaks = {}
 # Also remembered: the Show / hide items left unticked, by key (e.g. 'lbase'),
 # kept even through a sweep that doesn't have the item.
 _hidden_items = set()
+# Also remembered: each range tab's Baseline View height, by tab key like the
+# hidden peaks (#129). Its checkbox isn't: every window starts in the normal view.
+_ripple_heights = {}
 
 # Page template: Dash's default plus one style block. Buttons and form fields
 # don't inherit the page font by default, so they're told to. The pf- rules
@@ -144,6 +147,22 @@ def _label_error(text):
 
 MAX_DISPLAY  = 10000  # max points rendered at once for the spectrum
 
+# Baseline View (#129, experimental): a range tab's y-axis shows a fixed View
+# Height down from the highest point of channel 1, plus a gap of RIPPLE_GAP
+# times the height above and below. Its labeled gridlines follow the height:
+# RIPPLE_GRIDS lists (the tallest height, the step) in order. Above the last
+# height, labels go every RIPPLE_COARSE_GRID dB with unlabeled minor lines
+# every RIPPLE_MINOR_GRID dB, so the labels don't overlap.
+RIPPLE_HEIGHT = 0.01                              # the View Height to start with (dB)
+RIPPLE_HEIGHT_MIN, RIPPLE_HEIGHT_MAX = 0.01, 0.5  # the field's limits (dB)
+RIPPLE_HEIGHT_STEP = 0.01
+RIPPLE_GAP = 0.05
+RIPPLE_GRIDS = ((0.02, 0.005), (0.2, 0.01))       # (up to this height, gridline step), dB
+RIPPLE_COARSE_GRID = 0.05
+RIPPLE_MINOR_GRID = 0.01
+# View Height's label and field, while the Baseline View box is unchecked.
+RIPPLE_HEIGHT_HIDDEN = {'display': 'none'}
+
 # Every line is solid; each line (main, reference or scan) gets its own
 # color, assigned in draw order from this palette.
 LINE_COLORS = [
@@ -172,9 +191,9 @@ INPUT_STYLE_FULL = {**INPUT_STYLE, 'width': '100%'}
 # mode is Delta (show_bandwidth_settings), which is also where it starts.
 BW_SETTINGS_STYLE = {'marginTop': '10px', 'width': '140px'}
 BW_SETTINGS_HIDDEN = {**BW_SETTINGS_STYLE, 'display': 'none'}
-# A tab's part of the right sidebar (Plot sampling and Click mode): spaced
-# like the sidebar's own sections, so it reads as two more of them. Only the
-# open tab's part shows.
+# A tab's part of the right sidebar (Plot sampling, Ripple in a range tab,
+# and Click mode): spaced like the sidebar's own sections, so it reads as
+# more of them. Only the open tab's part shows.
 PANEL_STYLE = {'display': 'flex', 'flexDirection': 'column', 'gap': '20px'}
 PANEL_HIDDEN = {**PANEL_STYLE, 'display': 'none'}
 # The tab bar over the plot, with two or more ranges: tabs as wide as their
@@ -222,6 +241,15 @@ def _style_figure(fig):
     fig.update_yaxes(showspikes=True, spikemode="across", spikecolor="gray", spikethickness=1)
 
 
+def _label_title(label):
+    """A plot's title: the sweep's label (the Label/SN field), centered over
+    the plot area in the top margin, so it stays off the lines and doesn't
+    move with a zoom. No text without a label."""
+    return dict(text=f'Label/SN: {label}' if label else '',
+                x=0.5, xref='paper', xanchor='center', y=1, yref='paper', yanchor='bottom',
+                pad=dict(b=6), font=dict(size=14, weight='bold'))
+
+
 def _plot_sampling(input_id):
     """The sidebar's Plot sampling section, with its Max points field."""
     return html.Div([
@@ -262,6 +290,36 @@ def _zoomed(relayout, view):
         return False
     return True
 
+
+def _ripple_height_ok(height):
+    """Whether the View Height field's value can be used: a number within the
+    field's limits. Dash sends None for an empty or rejected entry."""
+    return (isinstance(height, (int, float)) and not isinstance(height, bool)
+            and RIPPLE_HEIGHT_MIN <= height <= RIPPLE_HEIGHT_MAX)
+
+
+def _ripple_yaxis(top, height):
+    """A range tab's y-axis while Baseline View is on (#129): `height` dB down
+    from `top`, the highest point, plus the gap above and below. It's locked
+    (fixedrange), so zooming, panning and Autoscale change only x. Its own
+    uirevision, new for each view, makes Plotly take this range even after
+    the user zoomed y by hand."""
+    gap = RIPPLE_GAP * height
+    step = next((s for tallest, s in RIPPLE_GRIDS if height <= tallest), None)
+    yaxis = dict(range=[top - height - gap, top + gap], autorange=False, fixedrange=True,
+                 tickmode='linear', tick0=0, dtick=step, minor=dict(showgrid=False),
+                 uirevision=f'ripple {height}')
+    if step is None:
+        yaxis.update(dtick=RIPPLE_COARSE_GRID,
+                     minor=dict(tickmode='linear', tick0=0, dtick=RIPPLE_MINOR_GRID, showgrid=True))
+    return yaxis
+
+
+# A range tab's y-axis with Baseline View off: unlocked, with Plotly's own
+# range and gridlines. tickmode must be set, since dtick stays in the figure.
+RIPPLE_OFF_YAXIS = dict(autorange=True, fixedrange=False, tickmode='auto',
+                        minor=dict(showgrid=False), uirevision='ripple off')
+
 # Everything the "Show / Hide" popup can list, as (value, label) per group,
 # in its order. A window lists an item only when one of its tabs has it (see
 # _range_tab's sh_keys): peaks found, peak test criteria set (the table
@@ -297,7 +355,7 @@ def _table_absent(params):
 
 def _range_tab(app, key, raw_w: Dataset, params: Params, r):
     """Range r's tab: its plot, the tables under it, its part of the right
-    sidebar (Plot sampling and Click mode), and the callbacks behind them.
+    sidebar (Plot sampling, Ripple and Click mode), and the callbacks behind them.
     raw_w is the range's data.
 
     Every component id ends in "-<key>" (spectrum-1, markers-store-1, ...),
@@ -522,6 +580,13 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
 
     _style_figure(initial_fig)
 
+    # Baseline View (#129, experimental): off in every new window, with the
+    # height this range's tab had last (else the starting one). Its top is
+    # the highest point of channel 1 over the whole range, where the
+    # insertion loss marker sits.
+    ripple = {'on': False, 'height': _ripple_heights.get(key, RIPPLE_HEIGHT)}
+    ripple_top = float(np.nanmax(dbm))
+
     # The plot trace behind each "Show / Hide" item: data[5] the peaks,
     # [6]/[7] their left/right bases, [8..10] the max/avg/min-base widths,
     # [11] the interpolated base and [12] its widths (fixed indices). The
@@ -625,11 +690,34 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
         return values
 
     # ------------------------------------------------------------------
-    # This tab's part of the right sidebar: Plot sampling and Click mode,
-    # each under a bold title. The window puts the Label/SN above them.
+    # This tab's part of the right sidebar: Plot sampling, Ripple and Click
+    # mode, each under a bold title. The window puts the Label/SN above them.
     # ------------------------------------------------------------------
     panel = html.Div([
         _plot_sampling(rid('max-display-input')),
+        # Ripple (#129, experimental): Baseline View shows only the top View
+        # Height of channel 1, to check its flat part for ripple
+        # (apply_ripple_view). The box starts unchecked, and View Height shows
+        # only while it's checked; the height carries over to this range's tab
+        # in the next window. Above Click Mode, which grows in Bandwidth mode.
+        html.Div([
+            html.Label("Ripple", style=HEADING_STYLE),
+            dcc.Checklist(
+                id=rid('ripple-view'),
+                options=[{'label': ' Baseline View (V)', 'value': 'on'}],
+                value=[]),
+            html.Div([
+                html.Label("View Height (dB)",
+                           style={**NOTE_STYLE, 'marginTop': '12px', 'marginBottom': '4px'}),
+                dcc.Input(
+                    id=rid('ripple-height'),
+                    type='number', min=RIPPLE_HEIGHT_MIN, max=RIPPLE_HEIGHT_MAX,
+                    step=RIPPLE_HEIGHT_STEP, value=ripple['height'],
+                    debounce=True,
+                    style=INPUT_STYLE,
+                ),
+            ], id=rid('ripple-height-box'), style=RIPPLE_HEIGHT_HIDDEN),
+        ]),
         html.Div([
             html.Label("Click Mode", style=HEADING_STYLE),
             dcc.RadioItems(
@@ -1060,6 +1148,36 @@ def _range_tab(app, key, raw_w: Dataset, params: Params, r):
         _patch_delta_line(patched, markers or [])
         return patched
 
+    # Baseline View (#129): the checkbox and View Height set this tab's y-axis
+    # (_ripple_yaxis), and the box shows or hides View Height. The height is
+    # remembered for this range's tab in the next window. A height that can't
+    # be used changes nothing, and a new height changes the plot only while
+    # the box is checked. Only the y-axis changes, so the curves aren't
+    # resampled.
+    @app.callback(
+        Output(rid('spectrum'), 'figure', allow_duplicate=True),
+        Output(rid('ripple-height-box'), 'style'),
+        Input(rid('ripple-view'), 'value'),
+        Input(rid('ripple-height'), 'value'),
+        prevent_initial_call=True,
+    )
+    def apply_ripple_view(view, height):
+        if callback_context.triggered_id == rid('ripple-height'):
+            if not _ripple_height_ok(height) or height == ripple['height']:
+                return dash.no_update, dash.no_update
+            ripple['height'] = _ripple_heights[key] = height
+            if not ripple['on']:
+                return dash.no_update, dash.no_update
+            box = dash.no_update
+        else:
+            ripple['on'] = bool(view)
+            box = {} if ripple['on'] else RIPPLE_HEIGHT_HIDDEN
+        yaxis = _ripple_yaxis(ripple_top, ripple['height']) if ripple['on'] else RIPPLE_OFF_YAXIS
+        patched = Patch()
+        for name, value in yaxis.items():
+            patched['layout']['yaxis'][name] = value
+        return patched, box
+
     # Show / hide (the window's popup): this tab's plot items and its Pass/Fail
     # table. The window remembers the choices for the next plot window.
     @app.callback(
@@ -1381,12 +1499,12 @@ def _overview_tab(app, tabs):
 
     # Like a range tab's, for the window; nothing to show or hide here.
     return SimpleNamespace(key=key, id=rid, content=content, panel=panel, stores=stores,
-                           sh_keys=set(), peak_rows=[], watt_figure=_watt_figure)
+                           sh_keys=set(), peak_rows=[], figure=fig, watt_figure=_watt_figure)
 
 
 def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title="Absorption Spectrum",
                  autosaved_to=None, autosave_error=None, remind_save_peak=False,
-                 sublabel_for=None):
+                 sublabel_for=None, offer_retake=False):
     """
     Parameters
     ----------
@@ -1404,6 +1522,17 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         label -> the sublabel that goes with it (config_window.sublabel_for),
         so a change to the Label field moves params.sublabel's counter with
         the label's. None (PlotSweep) leaves the sublabel as it is.
+    offer_retake : bool
+        Show the Retake box under Label/SN (#194), for a sweep the app just
+        ran. Off for PlotSweep, which has no next sweep.
+
+    Returns
+    -------
+    (repeat, retake) : (bool, bool)
+        repeat is True for Close & Repeat, which auto-Runs the next sweep.
+        retake is True when the window closed with Retake checked, in any
+        way (its own X too): main.py then keeps the counters, so the next
+        sweep gets the same label (config_window.relabel).
 
     Notes
     -----
@@ -1425,6 +1554,8 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # (it was opened by Close & Repeat) or just closes (Close Window).
     _peak_saved = {'ok': False}
     _reminder = {'repeat': False}
+    # The Retake box (offer_retake) as the window closes, for main.py.
+    _retake = {'on': False}
 
     # Dash callbacks run on the Flask server thread; an unhandled exception
     # there is caught by Dash and would otherwise surface only as an HTTP 500 in
@@ -1449,10 +1580,13 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # Only the open tab's part of the sidebar shows (switch_tab).
     for t in every_tab:
         t.panel.style = PANEL_STYLE if t is every_tab[0] else PANEL_HIDDEN
+    # The sweep's label over every tab's plot. update_label keeps it current.
+    for t in every_tab:
+        t.figure.update_layout(title=_label_title(params.label))
 
-    # Three sections, top to bottom: Label/SN, then the tab's Plot sampling
-    # and Click mode (its panel), each under a bold title. Show / hide lives
-    # in its own popup (menu bar, H).
+    # The sections, top to bottom: Label/SN, then the tab's Plot sampling,
+    # Ripple (range tabs only) and Click mode (its panel), each under a bold
+    # title. Show / hide lives in its own popup (menu bar, H).
     right_sidebar = html.Div([
         # The sweep's label, which the user can change here (update_label).
         # Below it, what happened to the last change. That line is always two
@@ -1460,6 +1594,14 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         # longer message (a long label) is cut with "…" at the end of line 2.
         html.Div([
             html.Label("Label/SN", style=HEADING_STYLE),
+            # Retake (#194), above the field, so it never sits under an empty
+            # status line: this sweep is to be measured again. Its counters
+            # stay, so the next sweep gets the same label and sublabel (main.py,
+            # config_window.relabel), and Close Window and Close & Repeat skip
+            # the Save Peak Info reminder. Every window starts with it off. It's
+            # hidden in PlotSweep, which has no next sweep (offer_retake).
+            dcc.Checklist(id='retake-box', options=[{'label': ' Retake', 'value': 'on'}], value=[],
+                          style={'marginBottom': '6px'} if offer_retake else {'display': 'none'}),
             dcc.Input(id='label-input', type='text', value=params.label or '',
                       placeholder='No label', debounce=False, style=INPUT_STYLE),
             html.Div(id='label-status',
@@ -2068,20 +2210,32 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         if window is not None:
             window.destroy()
 
+    # The Retake box, noted as it changes, so a window closed with its own X
+    # still reports it.
+    @app.callback(
+        Input('retake-box', 'value'),
+        prevent_initial_call=True,
+    )
+    def note_retake(value):
+        _retake['on'] = bool(value)
+
     # Close & Repeat (the menu bar's, Power Readout's, or Enter) and Close
-    # Window (or W). With the reminder on and no Save Peak Info gone through
-    # in this window, they show the reminder instead, and its Proceed closes
-    # the window the way the button would have.
+    # Window (or W). With the reminder on, no Save Peak Info gone through in
+    # this window and Retake unchecked, they show the reminder instead, and
+    # its Proceed closes the window the way the button would have. They read
+    # the Retake box themselves, in case it was clicked just before.
     @app.callback(
         Output('save-reminder-modal', 'style'),
         Input('repeat-btn', 'n_clicks'),
         Input('readout-repeat-btn', 'n_clicks'),
         Input('close-btn', 'n_clicks'),
+        State('retake-box', 'value'),
         prevent_initial_call=True,
     )
-    def on_close_or_repeat(_menu_repeat, _readout_repeat, _close):
+    def on_close_or_repeat(_menu_repeat, _readout_repeat, _close, retake):
         repeat = callback_context.triggered_id != 'close-btn'
-        if remind_save_peak and not _peak_saved['ok']:
+        _retake['on'] = bool(retake)
+        if remind_save_peak and not _peak_saved['ok'] and not _retake['on']:
             _reminder['repeat'] = repeat
             return REMINDER_SHOWN
         _close_window(repeat)
@@ -2247,9 +2401,12 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     }
     # The same for a button every tab has (id = name-<tab key>): the key
     # clicks the open tab's one, the only one on screen (the other tabs'
-    # panels are display: none, so their offsetParent is null).
+    # panels are display: none, so their offsetParent is null). For a
+    # checkbox (Baseline View, range tabs only), the key clicks the box itself,
+    # and a held key clicks it only once.
     TAB_KEY_SHORTCUTS = {
         'c': 'clear-btn',
+        'v': 'ripple-view',
     }
     app.clientside_callback(
         """
@@ -2311,6 +2468,10 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
                         : Array.prototype.find.call(
                               document.querySelectorAll('[id^="' + tabName + '-"]'),
                               function(b) { return b.offsetParent !== null; });
+                    if (btn && btn.tagName !== 'BUTTON') {
+                        if (e.repeat) return;
+                        btn = btn.querySelector('input[type=checkbox]');
+                    }
                     if (btn) btn.click();
                 });
             }
@@ -2393,12 +2554,18 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # resample callback redraws the curves for the full sweep. A reset sent from
     # the server wouldn't be reported, leaving the zoomed-in sampling in place.
     # The plot is the open tab's: a tab's graph (spectrum-<key>) is on the page
-    # only while its tab is open.
+    # only while its tab is open. A locked y-axis (Baseline View) keeps its
+    # range, as it does with Autoscale and a double-click: a call from code
+    # isn't stopped by the lock, so this skips it.
     app.clientside_callback(
         """
         function(n) {
             var gd = document.querySelector('[id^="spectrum-"] .js-plotly-plot');
-            if (gd) Plotly.relayout(gd, {'xaxis.autorange': true, 'yaxis.autorange': true});
+            if (gd) {
+                var reset = {'xaxis.autorange': true};
+                if (!(gd.layout.yaxis && gd.layout.yaxis.fixedrange)) reset['yaxis.autorange'] = true;
+                Plotly.relayout(gd, reset);
+            }
             return window.dash_clientside.no_update;
         }
         """,
@@ -2771,11 +2938,12 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     # window closes (config_window.relabel). A label that can't go into a file
     # name isn't used: the last good one stays. The sublabel follows it
     # (sublabel_for): a label counter moved back by one moves the sublabel's
-    # counter back by one too.
+    # counter back by one too. Every tab's plot title shows the label in use.
     _run_label = params.label or ''
 
     @app.callback(
         Output('label-status', 'children'),
+        *[Output(t.id('spectrum'), 'figure', allow_duplicate=True) for t in every_tab],
         Input('label-input', 'value'),
         prevent_initial_call=True,
     )
@@ -2784,15 +2952,23 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         error = _label_error(text)
         if error:
             used = f" Still using {params.label}." if params.label else " Still no label."
-            return html.Span(error + used, style={'color': '#c0392b'})
+            return (html.Span(error + used, style={'color': '#c0392b'}),
+                    *[dash.no_update for _ in every_tab])
         params.label = text or None
         if sublabel_for and params.sublabel:
             params.sublabel = sublabel_for(params.label) or params.sublabel
+        titles = []
+        for _ in every_tab:
+            patched = Patch()
+            patched['layout']['title']['text'] = _label_title(params.label)['text']
+            titles.append(patched)
         if not text:
-            return "Label removed."
-        if text == _run_label:
-            return f"Back to the original label: {text}"
-        return f"Label updated: {text}"
+            status = "Label removed."
+        elif text == _run_label:
+            status = f"Back to the original label: {text}"
+        else:
+            status = f"Label updated: {text}"
+        return (status, *titles)
 
     # Power-readout modal. Opening starts the readout (unless Use Power Readout
     # is off) and enables the poll, which runs while the modal is open, also
@@ -3153,9 +3329,10 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
     if readout is not None:
         readout.stop()
 
-    # True when the user clicked Repeat (or pressed Enter); the caller uses this
-    # to auto-Run the next sweep. False on a normal window close.
-    return _repeat['flag']
+    # repeat: True when the user clicked Repeat (or pressed Enter); the caller
+    # uses this to auto-Run the next sweep. False on a normal window close.
+    # retake: the Retake box as the window closed.
+    return _repeat['flag'], _retake['on']
 
 
 # ---------------------------------------------------------------------------

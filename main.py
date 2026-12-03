@@ -157,17 +157,21 @@ try:
         # The graph window can change params.label (its Label field), and the
         # sublabel moves with it (sublabel_for).
         run_label = params.label
-        auto_run = display_plot(datasets, params=params, readout=readout,
-                                autosaved_to=autosaved_to, autosave_error=autosave_error,
-                                remind_save_peak=options.remind_save_peak,
-                                sublabel_for=sublabel_for)
+        auto_run, retake = display_plot(datasets, params=params, readout=readout,
+                                        autosaved_to=autosaved_to, autosave_error=autosave_error,
+                                        remind_save_peak=options.remind_save_peak,
+                                        sublabel_for=sublabel_for, offer_retake=True)
         # The plot window sets this on idle timeout; its normal close would
         # otherwise loop back to the config window instead of exiting.
         if shutdown.requested():
             break
         # A changed label moves the counters on, or, when it doesn't fit the
         # prefix and counter, the config window waits for Run and says why.
-        if relabel(run_label, params.label):
+        # With Retake checked, the sweep is measured again: the counters stay
+        # on the label the window ended with (#194).
+        if retake:
+            log.info("Retake: the label and sublabel counters don't move on.")
+        if relabel(run_label, params.label, retake):
             auto_run = False
 
 finally:

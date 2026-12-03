@@ -131,6 +131,8 @@ You can change this section anytime, even after Save. They aren't saved in prese
 
 - The label is shown in the graph window's right panel, where you can change it. "Save Raw Data" and "Save Peak Info" use the changed label. **If you change only the counter within the range, the counter here continues from it.** For example, change SN05 to SN04, and the next label is SN05. Any other change is for that sweep only: Auto-run then stops in the config window, so you can check the label.
 
+- To measure a sweep again, check "Retake" under Label/SN in the graph window. The counter then doesn't increase, so the next sweep gets the same label. If you also changed the label there, it gets the changed one.
+
 - You can also change the label in "Save Peak Info". But the change only lives in the dialog.
 
 
@@ -142,7 +144,7 @@ You can change this section anytime, even after Save. They aren't saved in prese
 
 - The prefix and the counter work the same way as the label's.
 
-- **Like the label, the sublabel's counter increases by 1 after each sweep.** If you change the label's counter in the graph window, the sublabel's counter also changes by the same amount.
+- **Like the label, the sublabel's counter increases by 1 after each sweep.** If you change the label's counter in the graph window, the sublabel's counter also changes by the same amount. With "Retake" checked, neither counter increases.
 
 - In Save Peak Info, the sublabel is in the box next to Label/SN, titled with its column name. For a new file, add its column from the "Add Column…" list, where it's listed by its column name too. In an existing file, it goes in the column with that name. In the table, "Sublabel" is shown above its column. 
 
@@ -157,5 +159,5 @@ You can change this section anytime, even after Save. They aren't saved in prese
 
 **Remind Me to Save Peak Info**
 
-- If "Remind Me to Save Peak Info" is checked, the graph window shows a warning when you click "Close Window" or "Close & Repeat" if you haven't saved any peak info yet. The window's X button closes the window without a warning.
+- If "Remind Me to Save Peak Info" is checked, the graph window shows a warning when you click "Close Window" or "Close & Repeat" if you haven't saved any peak info yet. The window's X button closes the window without a warning. If "Retake" is checked under Label/SN, there's no warning either.
 """

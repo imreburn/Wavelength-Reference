@@ -113,7 +113,9 @@ TABLES = {
         'locked': 'Marker',
         'units': {'x': 'nm', 'y': 'dB|dBm', 'mid_x': 'nm', 'mid_y': 'dB|dBm', 'dx': 'nm',
                   'dy': 'dB', 'slope': 'dB/nm'},
-        'decimals': {'dy': 3},   # as fine as the two powers it comes from
+        # |ΔP|: one decimal more than the two powers it comes from, so a
+        # small difference, such as a ripple's, still shows.
+        'decimals': {'dy': 4},
         'striped': True,
     },
     'peak': {
