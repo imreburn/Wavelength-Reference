@@ -1594,19 +1594,20 @@ def display_plot(datasets: list[Dataset], params: Params, *, readout=None, title
         # longer message (a long label) is cut with "…" at the end of line 2.
         html.Div([
             html.Label("Label/SN", style=HEADING_STYLE),
+            # Retake (#194), above the field, so it never sits under an empty
+            # status line: this sweep is to be measured again. Its counters
+            # stay, so the next sweep gets the same label and sublabel (main.py,
+            # config_window.relabel), and Close Window and Close & Repeat skip
+            # the Save Peak Info reminder. Every window starts with it off. It's
+            # hidden in PlotSweep, which has no next sweep (offer_retake).
+            dcc.Checklist(id='retake-box', options=[{'label': ' Retake', 'value': 'on'}], value=[],
+                          style={'marginBottom': '6px'} if offer_retake else {'display': 'none'}),
             dcc.Input(id='label-input', type='text', value=params.label or '',
                       placeholder='No label', debounce=False, style=INPUT_STYLE),
             html.Div(id='label-status',
                      style={**NOTE_STYLE, 'marginTop': '4px', 'lineHeight': '1.2', 'height': '2.4em',
                             'display': '-webkit-box', 'WebkitBoxOrient': 'vertical',
                             'WebkitLineClamp': '2', 'overflow': 'hidden'}),
-            # Retake (#194): this sweep is to be measured again. Its counters
-            # stay, so the next sweep gets the same label and sublabel (main.py,
-            # config_window.relabel), and Close Window and Close & Repeat skip
-            # the Save Peak Info reminder. Every window starts with it off. It's
-            # hidden in PlotSweep, which has no next sweep (offer_retake).
-            dcc.Checklist(id='retake-box', options=[{'label': ' Retake', 'value': 'on'}], value=[],
-                          style={'marginTop': '6px'} if offer_retake else {'display': 'none'}),
         ]),
         *[t.panel for t in every_tab],
     # A fixed width, so the graph beside it doesn't resize when the Bandwidth

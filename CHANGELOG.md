@@ -1,22 +1,22 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.4] - 2026-12-03
 
 ### Added
 
-- "interp" base (Experimental): First, draw a straight line between the two bases, where each base is averaged over the 20 points (10 points each on left and right side of it.) The "interp" base is the placed on the line at the peak wavelength. The depth and width are calculated based on this base. ([#188](https://github.com/imreburn/Wavelength-Reference/issues/188))
-- "Base, Max/Avg/Min/Interp/Custom (dB|dBm)" in the "Add Column…" list of "Save Peak Info": showing y where each depth is measured from. ([#185](https://github.com/imreburn/Wavelength-Reference/issues/185))
-- "Baseline View (V)" in the graph window's sidebar, under "Ripple": the plot shows only its top 0.01 dB, with a gridline every 0.005 dB, to check the flat part for ripple. Each range keeps its own View Height until the program closes. ([#129](https://github.com/imreburn/Wavelength-Reference/issues/129))
-- "Retake" checkbox in the graph window, under Label/SN: the next sweep gets the same label and sublabel, and the Save Peak Info reminder is skipped. ([#194](https://github.com/imreburn/Wavelength-Reference/issues/194))
+- New interpolated base (Experimental): First, each of the peak's two bases is averaged over 20 points (10 on each side, excluding the base itself), and a straight line is drawn between them. Then this "interp" base is placed on that line at the peak wavelength. The depth and width are measured from this base. ([#188](https://github.com/imreburn/Wavelength-Reference/issues/188))
+- "Base, Max/Avg/Min/Interp/Custom (dB|dBm)" in the "Add Column…" list of "Save Peak Info": showing the y-value each depth is measured from. ([#185](https://github.com/imreburn/Wavelength-Reference/issues/185))
+- "Baseline View (V)" in the graph window's sidebar, under "Ripple": the plot shows only the top 0.01 dB, with a gridline every 0.005 dB, so you can check the flat part for ripple. Each range keeps its own "View Height (dB)" until the program closes. ([#129](https://github.com/imreburn/Wavelength-Reference/issues/129))
+- "Retake" checkbox in the graph window, under Label/SN: when it's checked, the next sweep gets the same label and sublabel, and the Save Peak Info reminder is skipped. ([#194](https://github.com/imreburn/Wavelength-Reference/issues/194))
 - The graph window shows "Label/SN: <label>" above the plot.
 
 ### Changed
 
-- The Power Readout shows every reading above 0 W, down to the power meter's limit (about -110 dBm). A raw reading of 0 W or less shows "≈ 0 W" ("—" under the dBm column), which stay for 2 seconds so the channel doesn't flicker. Previously, any reading below -100 dBm was displayed as "< -100 dBm"
+- The Power Readout shows every reading above 0 W, down to the power meter's limit (-110 dBm). A raw reading of 0 W or less shows "≈ 0 W" ("—" in the dBm column), and these marks stay for 2 seconds so the channel doesn't flicker. Previously, any reading below -100 dBm was displayed as "< -100 dBm".
 
 ### Fixed
 
-- A sweep with points that have no valid measurement (over the range limit, or 0 W or less) no longer stops the program. The sweep is dropped, the log says how many points, and the config window opens again. ([#173](https://github.com/imreburn/Wavelength-Reference/issues/173))
+- A sweep with points that have no valid measurement (over the range limit, or 0 W or less) no longer stops the program. The sweep is dropped, the log says how many points are invalid, and the config window opens again. ([#173](https://github.com/imreburn/Wavelength-Reference/issues/173))
 
 
 ## [3.0.3] - 2026-11-25
